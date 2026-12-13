@@ -64,6 +64,7 @@ $RUNNER_PATTERNS = @(
     'vice.exe'
 )
 $RUNNER_PROCS = @($RUNNER_PATTERNS | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) })
+$VODKA_NON_RUNNER_EXES = @('vodka-launcher.exe', 'vodka-setup.exe')
 $TRAINER_PLUGIN = 'plugins/vise-menu.asi'
 
 $MANIFEST_NAME = '.vise-install-manifest.json'
@@ -334,12 +335,38 @@ function Get-RunnerExesInDir {
     param([Parameter(Mandatory = $true)][string]$Dir)
     if (-not [System.IO.Directory]::Exists($Dir)) { return }
     foreach ($exe in Get-ChildItem -LiteralPath $Dir -Filter '*.exe' -File -ErrorAction SilentlyContinue) {
+        if ($exe.Name -in $VODKA_NON_RUNNER_EXES) { continue }
         foreach ($pattern in $RUNNER_PATTERNS) {
             if ($exe.Name -like $pattern) {
                 $exe.Name
                 break
             }
         }
+    }
+}
+
+function Test-HasVodkaLauncherOrSetup {
+    param([string]$Dir)
+    foreach ($name in $VODKA_NON_RUNNER_EXES) {
+        if ([System.IO.File]::Exists((Join-Path $Dir $name))) { return $true }
+    }
+    return $false
+}
+
+function Get-ConfiguredVodkaRunner {
+    if ([string]::IsNullOrWhiteSpace($env:APPDATA)) { return }
+    $cfgPath = Join-Path $env:APPDATA 'app.skuza.vodka\launcher-config.json'
+    try {
+        $cfg = [System.IO.File]::ReadAllText($cfgPath) | ConvertFrom-Json
+        $path = $cfg.paths.larpExe
+        if ($path -isnot [string] -or $path -notmatch '^(?:[a-z]:[\\/]|[\\/]{2})') { return }
+        $name = [System.IO.Path]::GetFileName($path)
+        if ($name -like 'vodka*.exe' -and $name -notin $VODKA_NON_RUNNER_EXES -and
+            [System.IO.File]::Exists($path)) {
+            return $path
+        }
+    } catch {
+        # Absent or malformed launcher settings do not prevent normal discovery.
     }
 }
 
@@ -538,6 +565,7 @@ function Get-RunningRunners {
     $results = [System.Collections.Generic.List[object]]::new()
     $procs = @(Get-Process -Name $processNames -ErrorAction SilentlyContinue | Sort-Object Id -Unique)
     foreach ($proc in $procs) {
+        if (($proc.ProcessName + '.exe') -in $VODKA_NON_RUNNER_EXES) { continue }
         $exePath = $null
         try { $exePath = $proc.Path } catch {}
         if ([string]::IsNullOrWhiteSpace($exePath)) {
@@ -685,7 +713,11 @@ function Find-CandidateRunnerFolders {
         }
     }
 
-    # 2. Known default runner/launcher locations (%LOCALAPPDATA%\cnf-larp, Ignition, etc.).
+    # 2. Configured VODKA runner and known runner/launcher locations.
+    $vodkaRunner = Get-ConfiguredVodkaRunner
+    if ($vodkaRunner) {
+        & $addCandidate (Split-Path -Parent $vodkaRunner) (Split-Path -Leaf $vodkaRunner) $false 'VODKA settings'
+    }
     $localApp = $env:LOCALAPPDATA
     if (-not [string]::IsNullOrWhiteSpace($localApp)) {
         foreach ($knownRel in @('cnf-larp', 'cnf-larp\bin', 'vodka', 'vodka\bin', 'minixs', 'minixs\bin', 'jaxe', 'jaxe\bin', 'Ignition', 'Ignition\larp', 'Ignition\larp\bin', 'Ignition\vodka', 'Ignition\vodka\bin', 'Ignition\minixs', 'Ignition\minixs\bin', 'Ignition\jaxe', 'Ignition\jaxe\bin')) {
@@ -871,6 +903,10 @@ function Resolve-ExplicitTargetPath {
         Write-GameDataTargetError -Dir $targetDir
         return $null
     }
+    if ($runnerExes.Count -eq 0 -and $Mode -eq 'install' -and (Test-HasVodkaLauncherOrSetup -Dir $targetDir)) {
+        Write-Err "Select the folder containing vodka.exe. No VODKA runner was found in '$targetDir'."
+        return $null
+    }
 
     if ($runnerExes.Count -gt 0) {
         Write-Ok "Runner verified: $($runnerExes -join ', ') in $targetDir"
@@ -971,6 +1007,10 @@ function Resolve-TargetRunnerFolder {
 
         if ($runnerExes.Count -eq 0 -and $Mode -eq 'install' -and (Test-IsPureGameDataFolder -Dir $targetDir)) {
             Write-GameDataTargetError -Dir $targetDir
+            continue
+        }
+        if ($runnerExes.Count -eq 0 -and $Mode -eq 'install' -and (Test-HasVodkaLauncherOrSetup -Dir $targetDir)) {
+            Write-Err "Select the folder containing vodka.exe. No VODKA runner was found in '$targetDir'."
             continue
         }
 

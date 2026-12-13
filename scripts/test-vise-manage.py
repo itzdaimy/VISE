@@ -327,7 +327,7 @@ class ViseManageTests(unittest.TestCase):
             sources = root / "AmericasLauncher" / "sources"
             release = sources / "fork" / "target" / "release"
             release.mkdir(parents=True)
-            env = dict(os.environ, LOCALAPPDATA=str(root))
+            env = dict(os.environ, APPDATA=str(root / "roaming"), LOCALAPPDATA=str(root))
             for prefix in ("larp", "scarlett", "thanos", "kittygasm", "dilih", "jaxe",
                            "vodka", "gimzzy", "minixs", "darner", "victory", "oceandrive"):
                 with self.subTest(prefix=prefix):
@@ -351,6 +351,41 @@ class ViseManageTests(unittest.TestCase):
             self.assertIn("Multiple runner folders found", result.stderr)
             self.assertIn(str(release), result.stderr)
             self.assertIn(str(other), result.stderr)
+
+    def test_install_autodetects_configured_vodka_runtime(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            bundle = root / "bundle.zip"
+            self._create_windows_bundle_zip(bundle)
+            runtime = root / "custom runtime" / "vodka.exe"
+            runtime.parent.mkdir()
+            runtime.touch()
+            launcher = root / "launcher" / "vodka-launcher.exe"
+            launcher.parent.mkdir()
+            launcher.touch()
+            (launcher.parent / "VODKA-Setup.exe").touch()
+            appdata = root / "roaming"
+            config = appdata / "app.skuza.vodka" / "launcher-config.json"
+            config.parent.mkdir(parents=True)
+            env = dict(os.environ, APPDATA=str(appdata), LOCALAPPDATA=str(root / "local"))
+            args = ("install", "--bundle", str(bundle), "--dry-run", "--json")
+
+            for path in (launcher, root / "missing" / "vodka.exe", Path("vodka.exe")):
+                with self.subTest(path=path):
+                    config.write_text(json.dumps({"paths": {"larpExe": str(path)}}), encoding="utf-8")
+                    result = run_cli(*args, env=env)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("No runner folder was auto-detected", json.loads(result.stdout)["error"])
+
+            result = run_cli("install", "--target", str(launcher.parent), "--bundle", str(bundle), env=env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Select the folder containing vodka.exe", result.stderr)
+            self.assertFalse((launcher.parent / "xinput1_4.dll").exists())
+
+            config.write_text(json.dumps({"paths": {"larpExe": str(runtime)}}), encoding="utf-8-sig")
+            result = run_cli(*args, env=env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(Path(json.loads(result.stdout)["target"]), runtime.parent)
 
     def test_install_rejects_raw_data_and_redirects_runner_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3746,7 +3781,7 @@ local api = require( --[[ shared API ]] "api")
                 encoding="utf-8",
             )
 
-            env = dict(os.environ, LOCALAPPDATA=str(local_app))
+            env = dict(os.environ, APPDATA=str(root / "roaming"), LOCALAPPDATA=str(local_app))
             res = run_cli("install", "--platform", "windows", "--bundle", str(bundle), "--dry-run", "--json", env=env)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             report = json.loads(res.stdout)
