@@ -818,33 +818,19 @@ std::size_t NativeRegistry::count() const noexcept
 
 vise_status_t NativeRegistry::invoke(uint64_t hash, NativeCallContext& ctx) const noexcept
 {
-    if (hash == 0)
+    const auto* descriptor = find(hash);
+    if (!descriptor || !descriptor->handler)
         return VISE_ERR_NOT_FOUND;
-    const auto it = hash_index_.find(hash);
-    if (it == hash_index_.end())
-        return VISE_ERR_NOT_FOUND;
-
-    const auto& slot = descriptors_[it->second];
-    if (!slot.has_value() || slot->handler == nullptr)
-        return VISE_ERR_NOT_FOUND;
-
-    return slot->handler(slot->user, ctx);
+    return descriptor->handler(descriptor->user, ctx);
 }
 
 vise_status_t NativeRegistry::invoke_interface(InterfaceMethodKey key,
                                                NativeCallContext& ctx) const noexcept
 {
-    if (key.type_id == 0)
+    const auto* descriptor = find_interface(key);
+    if (!descriptor || !descriptor->handler)
         return VISE_ERR_NOT_FOUND;
-    const auto it = interface_index_.find(key);
-    if (it == interface_index_.end())
-        return VISE_ERR_NOT_FOUND;
-
-    const auto& slot = descriptors_[it->second];
-    if (!slot.has_value() || slot->handler == nullptr)
-        return VISE_ERR_NOT_FOUND;
-
-    return slot->handler(slot->user, ctx);
+    return descriptor->handler(descriptor->user, ctx);
 }
 
 std::optional<uint64_t> NativeRegistry::find_hash_by_name(std::string_view name) const noexcept
