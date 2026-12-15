@@ -551,6 +551,34 @@ struct AsyncEntityTask {
 [[nodiscard]] uint32_t find_script_task_token(uint64_t type_hash) noexcept;
 [[nodiscard]] bool is_transient_task_token_reason(std::string_view reason) noexcept;
 
+[[nodiscard]] inline vise::NativeCall make_vehicle_create_task_call(uint64_t model,
+                                                                     vise::Vec3 pos,
+                                                                     float heading_rad,
+                                                                     uint32_t token) noexcept {
+    vise::NativeCall call{};
+    call.push_u64(model);
+    call.push_u64(0u);
+    call.push_u64(0u);
+    call.push_u64(0xFFFFFFFF00000000ull); // region -1.
+    call.push_vec3(pos);
+    call.push_f32(heading_rad);
+    call.push_u64(0x10100u);
+    call.push_u64(0u);
+    call.push_u64(0u);
+    call.push_u64(0xBF80000000000000ull);
+    call.push_u64(0u);
+    call.push_u64(0u);
+    call.push_u64(token);
+    return call;
+}
+
+[[nodiscard]] bool submit_vehicle_create_task(const natives::Invoker& inv,
+                                              uint64_t model,
+                                              vise::Vec3 pos,
+                                              float heading_rad,
+                                              AsyncEntityTask& out_task,
+                                              std::string* out_reason = nullptr) noexcept;
+
 // Submits PED::_CREATE_PED_OUTFIT_VARIANT (0x84FAC91ED5FE7B56, 14 cells) with the active script
 // program's kPedTaskTypeHash token and pins the returned task handle. Never blocks.
 [[nodiscard]] bool submit_ped_create_task(const natives::Invoker& inv,
